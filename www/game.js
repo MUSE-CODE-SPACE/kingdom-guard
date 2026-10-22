@@ -67,21 +67,7 @@ function loadProg(){ try{return JSON.parse(localStorage.getItem("kg.prog"))||{st
 function saveProg(p){ localStorage.setItem("kg.prog", JSON.stringify(p)); }
 let PROG=loadProg();
 
-/* ---------- wave generator (per level) ---------- */
-function makeWaves(lvl){
-  const N=12, out=[];
-  for (let w=1;w<=N;w++){
-    const groups=[]; const diff=1+lvl*0.25;
-    groups.push({t:"slime",n:Math.round((5+w*1.2)*diff),gap:Math.max(0.28,0.8-w*0.03)});
-    if (w>=2) groups.push({t:"runner",n:Math.round((2+w*0.9)*diff),gap:0.4});
-    if (w>=4 && w%2===0) groups.push({t:"tank",n:Math.round(1+w*0.35),gap:1.0});
-    if (w>=5 && lvl>=1) groups.push({t:"shield",n:Math.round(w*0.5),gap:0.7});
-    if (w>=6 && lvl>=2) groups.push({t:"flyer",n:Math.round(2+w*0.6),gap:0.4});
-    if (w===N) groups.unshift({t:"boss",n:1+Math.floor(lvl/2),gap:2});
-    out.push(groups);
-  }
-  return out;
-}
+/* ---------- wave generator: see logic.js (KG.makeWaves) ---------- */
 
 /* ---------- game state ---------- */
 let SCREEN="menu";      // menu | levels | game
@@ -94,7 +80,7 @@ function setLevel(lvl){
   SPOTS=m.path && m.spots.map(s=>({x:s[0],y:s[1],used:false}));
   SEG=[]; PATHLEN=0;
   for(let i=0;i<PATH.length-1;i++){const dx=PATH[i+1].x-PATH[i].x,dy=PATH[i+1].y-PATH[i].y,l=Math.hypot(dx,dy);SEG.push({len:l,a:PATH[i],b:PATH[i+1]});PATHLEN+=l;}
-  WAVES=makeWaves(lvl);
+  WAVES=KG.makeWaves(lvl);
 }
 function posAt(d){ let x=d; for(const s of SEG){ if(x<=s.len){const t=x/s.len;return{x:s.a.x+(s.b.x-s.a.x)*t,y:s.a.y+(s.b.y-s.a.y)*t};}x-=s.len;} const e=PATH[PATH.length-1];return{x:e.x,y:e.y}; }
 const CRYSTAL=()=>PATH[PATH.length-1];
@@ -115,7 +101,7 @@ function startWave(){
   G.wave++; G.running=true; G.spawnT=0; SND.play("wave"); updateHUD(); setStartBtn();
 }
 function spawn(type){
-  const e=ENEMIES[type], hp=e.hp*(1+(G.wave-1)*0.11+LEVEL*0.12);
+  const e=ENEMIES[type], hp=KG.enemyHp(e.hp,G.wave,LEVEL);
   G.enemies.push({type,x:PATH[0].x,y:PATH[0].y,dist:0,hp,maxhp:hp,speed:e.speed,r:e.r,gold:e.gold,
     armor:e.armor||0,fly:e.fly||false,slowU:0,slowMul:1,dotU:0,dotDmg:0,hit:0});
 }
@@ -127,10 +113,8 @@ function buildTower(spot,type){
   G.towers.push({x:spot.x,y:spot.y,type,lvl:1,cd:0,angle:-Math.PI/2,spot,spent:d.cost,flash:0});
   SND.play("build"); updateHUD(); return true;
 }
-function tstat(t){ const d=TOWERS[t.type],m=1+(t.lvl-1)*0.45;
-  return {range:d.range*(1+(t.lvl-1)*0.1),dmg:d.dmg*m,rate:d.rate,splash:d.splash,pspeed:d.pspeed,proj:d.proj,
-    slow:d.slow,slowT:d.slowT,dot:d.dot,dotT:d.dotT,chain:d.chain,sfx:d.sfx}; }
-function upCost(t){ return Math.round(TOWERS[t.type].cost*(0.8+t.lvl*0.55)); }
+function tstat(t){ return KG.towerStats(TOWERS[t.type],t.lvl); }
+function upCost(t){ return KG.upgradeCost(TOWERS[t.type].cost,t.lvl); }
 
 /* ---------- update ---------- */
 function update(dt){
@@ -174,7 +158,7 @@ function update(dt){
   if(G.running&&!G.spawnQ.length&&!G.enemies.length){
     G.running=false;
     if(G.wave>=WAVES.length) endGame(true);
-    else { const bonus=25+G.wave*5; G.gold+=bonus; addFx(360,640,"+"+bonus,"#ffce54"); SND.play("coin"); }
+    else { const bonus=KG.waveBonus(G.wave); G.gold+=bonus; addFx(360,640,"+"+bonus,"#ffce54"); SND.play("coin"); }
     updateHUD(); setStartBtn();
   }
   if(G.lives<=0&&!G.over) endGame(false);
@@ -194,13 +178,13 @@ function impact(s,x,y){
   G.fx.push({kind:"spark",x,y,t:0,color:s.color});
 }
 function damage(e,dmg,s){
-  const d=dmg*(1-(e.armor||0)); e.hp-=d; e.hit=0.12; SND.play("hit");
+  const d=KG.damageAfterArmor(dmg,e.armor); e.hp-=d; e.hit=0.12; SND.play("hit");
   if(s.slow){ e.slowU=G.time+s.slowT; e.slowMul=s.slow; }
   if(s.dot){ e.dotU=G.time+s.dotT; e.dotDmg=s.dot; }
   if(e.hp<=0&&!e.dead) killEnemy(e);
 }
 function killEnemy(e){
-  e.dead=true; G.gold+=e.gold; G.combo++; G.comboT=2.2; G.score=(G.score||0)+e.gold*10+G.combo*2;
+  e.dead=true; G.gold+=e.gold; G.combo++; G.comboT=2.2; G.score=KG.killScore(G.score,e.gold,G.combo);
   if(e.type==="boss"){ SND.play("boom",2.1); explode(e.x,e.y,2.4,"#ffce54"); shake(15); }
   else { SND.play("die",G.combo); explode(e.x,e.y,(e.type==="tank"||e.type==="shield")?1.35:0.85,ENEMIES[e.type].color); }
   addFx(e.x,e.y,"+"+e.gold,"#ffce54");
@@ -343,13 +327,13 @@ function openManage(t){ closeSheets(); G.selTower=t; SND.play("button");
   const uc=upCost(t),ub=$("upgradeBtn"); ub.classList.toggle("cant",G.gold<uc||t.lvl>=4);
   ub.textContent=t.lvl>=4?"MAX":"⬆ Upgrade 🪙"+uc;
   ub.onclick=()=>{ if(t.lvl<4&&G.gold>=uc){ G.gold-=uc;t.lvl++;t.spent+=uc; SND.play("upgrade"); updateHUD(); openManage(t);} };
-  $("sellBtn").textContent="Sell 🪙"+Math.round(t.spent*0.6);
-  $("sellBtn").onclick=()=>{ G.gold+=Math.round(t.spent*0.6); t.spot.used=false; G.towers=G.towers.filter(x=>x!==t); SND.play("coin"); updateHUD(); closeSheets(); };
+  $("sellBtn").textContent="Sell 🪙"+KG.sellValue(t.spent);
+  $("sellBtn").onclick=()=>{ G.gold+=KG.sellValue(t.spent); t.spot.used=false; G.towers=G.towers.filter(x=>x!==t); SND.play("coin"); updateHUD(); closeSheets(); };
   $("manageSheet").classList.remove("hidden"); }
 function closeSheets(){ $("buildSheet").classList.add("hidden"); $("manageSheet").classList.add("hidden"); if(G){G.selSpot=null;G.selTower=null;} }
 
 /* ---------- result / stars ---------- */
-function starsFor(){ if(G.leaks===0)return 3; if(G.lives>=12)return 2; return 1; }
+function starsFor(){ return KG.starsFor(G.leaks,G.lives); }
 function endGame(win){ G.over=true; G.win=win; G.running=false;
   if(win){ const st=starsFor(); const prev=PROG.stars[LEVEL]||0; if(st>prev)PROG.stars[LEVEL]=st;
     if(LEVEL+1<MAPS.length && PROG.unlocked<LEVEL+2) PROG.unlocked=LEVEL+2; saveProg(PROG); SND.play("win"); setTimeout(()=>SND.play("star"),400); }
@@ -359,7 +343,7 @@ function endGame(win){ G.over=true; G.win=win; G.running=false;
   if(win){ const n=starsFor(); st.innerHTML=[0,1,2].map(i=>`<span class="${i<n?'on':''}">★</span>`).join(""); st.classList.remove("hidden"); }
   else st.classList.add("hidden");
   // final score: run points + progress bonuses
-  const finalScore=Math.round((G.score||0) + G.wave*120 + LEVEL*400 + (win?starsFor()*500:0));
+  const finalScore=KG.finalScore(G.score,G.wave,LEVEL,win,win?starsFor():0);
   G.finalScore=finalScore;
   s.innerHTML=(win?`${MAPS[LEVEL].theme.toUpperCase()} cleared!`:`The crystal fell on wave ${G.wave}.`)
     +`<br><span style="color:#ffce54;font-size:26px">SCORE ${finalScore.toLocaleString()}</span>`;
