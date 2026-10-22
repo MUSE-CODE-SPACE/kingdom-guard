@@ -1,24 +1,29 @@
 {
   "name": "kingdom-guard",
   "version": "1.0.0",
-  "description": "A compact, self-contained **tower-defense** game — pure HTML5 Canvas + JavaScript, no engine, no dependencies. Built to run offline on the web and as an Android app (Capacitor).",
-  "main": "index.js",
-  "directories": {
-    "doc": "docs"
-  },
+  "description": "Kingdom Guard — a compact HTML5 Canvas tower-defense game, packaged for Android and iOS with Capacitor.",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "node --test test/",
+    "sync": "cap sync"
   },
   "keywords": [],
   "author": "",
-  "license": "ISC",
+  "license": "MIT",
   "type": "commonjs",
   "dependencies": {
-    "@capacitor/android": "^8.4.2",
-    "@capacitor/assets": "^3.0.5",
-    "@capacitor/cli": "^8.4.2",
-    "@capacitor/core": "^8.4.2",
-    "@capacitor/ios": "^8.4.2",
+    "@capacitor/android": "^8.5.3",
+    "@capacitor/core": "^8.5.3",
+    "@capacitor/ios": "^8.5.3",
     "@capacitor/splash-screen": "^8.0.2"
+  },
+  "private": true,
+  "devDependencies": {
+    "@capacitor/assets": "^3.0.5",
+    "@capacitor/cli": "^8.5.3"
+  },
+  "overrides": {
+    "sharp": "^0.35.5",
+    "tar": "^7.5.22",
+    "uuid": "^14.0.3"
   }
 }
